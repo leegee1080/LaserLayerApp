@@ -1,0 +1,21 @@
+# Build output (rebuild with build.bat)
+bin/
+bin_*/
+
+# Parallel-build scaffolding and scratch files
+.stubs/
+.work/
+*.tmp
+
+# Example inputs used while developing (kept out of the source)
+_exampleinputs/
+
+# Release folders are the unzipped copies of release/LaserLayer-x.y.z.zip
+release/LaserLayer-*/
+
+# Editor / OS clutter
+*.suo
+*.user
+.vs/
+Thumbs.db
+desktop.ini

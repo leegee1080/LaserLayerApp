@@ -6,9 +6,10 @@ LaserLayer turns one image (JPG or PNG) into stacked layers for a **LaserGRBL** 
 
 ## Features
 
-- **Two ways to find shapes:**
+- **Three ways to find shapes:**
   - *Black and white*: threshold the image.
   - *Grey tones*: every flat grey tone is its own shape, even where tones touch, and shading, dithering and patterns stay inside their shape.
+  - *Colours*: each colour is its own shape, and you choose what grey each colour engraves as.
 - **One wizard page per layer.** You pick the cut-out shape and what to engrave. The toggle tools are cut on this layer, through-hole, merge, join and engrave. Lasso selection and undo are available, and Reset only affects the current layer.
 - **15 engrave effects:** halftone, hatching, contour rings, dither and more.
 - **Marching-ants cut lines** and a stacked wood preview.
@@ -59,6 +60,8 @@ The code is **C# 5** (the language version of the in-box compiler). That means n
 
 | Version | Date | Highlights |
 |---|---|---|
+| 1.5.1 | 2026-12-15 | Darkness slider (0-100 %) for engrave effects |
+| 1.5.0 | 2026-12-13 | Colour shape mode: each colour is a shape, you pick its engrave grey |
 | 1.4.0 | 2026-12-13 | Grey-tones shape mode for multi-tone images |
 | 1.3.0 | 2026-12-13 | Project files; choose which designs a sheet exports; short sheet names |
 | 1.2.0 | 2026-12-13 | Toggle tools, 15 engrave effects, legend colours, shortcuts, several designs per sheet |

@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
-$version = '1.4.0'
+$version = '1.5.1'
 
 & (Join-Path $root 'build.bat') test
 if ($LASTEXITCODE -ne 0) { throw 'Build or self-tests failed - nothing released.' }

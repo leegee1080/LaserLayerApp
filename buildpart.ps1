@@ -17,7 +17,7 @@ $owners = @{
     'C' = @('src\Settings.cs', 'src\Exporter.cs', 'tests\TestSettings.cs')
     'D' = @('src\UI\', 'tests\TestUi.cs')
     'L' = @('src\Pipeline.cs', 'src\LayerBuilder.cs', 'src\LayerOverlay.cs', 'src\StackPreview.cs', 'src\Program.cs',
-            'src\Contours.cs', 'src\SheetBuilder.cs', 'src\EngraveEffects.cs', 'src\ProjectFile.cs', 'src\ToneSegmenter.cs', 'src\ImageOps.cs', 'src\PngWriter.cs', 'src\Regions.cs', 'src\Morphology.cs',
+            'src\Contours.cs', 'src\SheetBuilder.cs', 'src\EngraveEffects.cs', 'src\ProjectFile.cs', 'src\ToneSegmenter.cs', 'src\ColorSegmenter.cs', 'src\ImageOps.cs', 'src\PngWriter.cs', 'src\Regions.cs', 'src\Morphology.cs',
             'tests\TestLayers.cs', 'tests\TestUiFlow.cs', 'tests\TestImaging.cs', 'tests\TestRegions.cs')
 }
 $shared = @('src\Contracts.cs', 'tests\TestMain.cs')

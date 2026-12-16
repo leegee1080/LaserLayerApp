@@ -179,6 +179,7 @@ namespace LaserLayer.Tests
                         ProjectTests(t, form);
                     }
                     TonesTests(t);
+                    ColorsTests(t);
                 }
                 catch (NotImplementedException)
                 {
@@ -245,6 +246,95 @@ namespace LaserLayer.Tests
                 t.Equal(12m, ((NumericUpDown)GetF(f2, "nudToneDiff")).Value, "tones: tone difference comes back");
                 t.Near(0.5, (double)((NumericUpDown)GetF(f2, "nudTexture")).Value, 1e-9, "tones: texture comes back");
                 t.Check(!f2.Dirty, "tones: a reopened project is not dirty");
+            }
+            finally
+            {
+                if (f2 != null) { f2.Close(); f2.Dispose(); }
+                f.Close();
+                f.Dispose();
+            }
+        }
+
+        private static void ColorsTests(T t)
+        {
+            string path = t.ExamplesDir == null ? null : Path.Combine(t.ExamplesDir, "cats_colors.jpg");
+            if (path == null || !File.Exists(path)) { Console.WriteLine("  cats_colors.jpg missing - colour UI tests skipped"); return; }
+            MainForm f = new MainForm(new AppSettings());
+            f.SaveSettingsOnClose = false;
+            MainForm f2 = null;
+            try
+            {
+                f.StartPosition = FormStartPosition.Manual;
+                f.Location = new Point(-32000, -32000);
+                f.ShowInTaskbar = false;
+                f.Show();
+                Application.DoEvents();
+                t.Check(f.OpenImage(path), "colours: OpenImage cats");
+                RadioButton rc = (RadioButton)GetF(f, "rbModeColors");
+                t.Check(rc.Enabled && rc.Checked, "colours: Colours mode is suggested and selected");
+                ListView lv = (ListView)GetF(f, "lvColors");
+                t.Check(lv.Visible && lv.Items.Count >= 5 && lv.Items.Count <= 7, "colours: table has 5-7 rows (" + lv.Items.Count + ")");
+                t.Check(!((CheckBox)GetF(f, "chkAuto")).Visible && !((CheckBox)GetF(f, "chkInvert")).Visible &&
+                    !((NumericUpDown)GetF(f, "nudToneDiff")).Visible, "colours: threshold, tone controls and Invert hidden");
+                Control cvB = (Control)GetF(f, "cvBw"), cvO = (Control)GetF(f, "cvOriginal");
+                t.Check(cvB.Visible && cvO.Visible && cvB.Width > 150 && cvO.Width > 150 && lv.Bounds.Right <= f.ClientSize.Width,
+                    "colours: table and both previews fit at once");
+                t.Check(lv.IsHandleCreated, "colours: table has a handle");
+                foreach (ListViewItem li in lv.Items) li.Selected = false;
+                lv.Items[0].Selected = true;
+                NumericUpDown ng = (NumericUpDown)GetF(f, "nudColorGray");
+                t.Check(!ng.Enabled, "colours: the Background row cannot be edited");
+                foreach (ListViewItem li in lv.Items) li.Selected = false;
+                lv.Items[1].Selected = true;
+                t.Check(ng.Enabled, "colours: a colour row can be edited");
+                Shot(t, f, ShotPrefix + "step1_colors_cats");
+                // every non-green, non-background colour black, green 30% (greys 0 and 178)
+                int greenIdx = -1;
+                System.Collections.Generic.List<Color> cols = f.PaletteColors;
+                for (int i = 1; i < cols.Count; i++)
+                {
+                    Color c = cols[i];
+                    bool green = c.G > c.R + 20 && c.G > c.B + 20;
+                    if (green) greenIdx = i;
+                    f.SetColorGray(i, green ? (byte)178 : (byte)0);
+                }
+                Application.DoEvents();
+                t.Check(f.Dirty, "colours: changing a grey marks the project dirty");
+                f.LastError = null;
+                for (int s = 2; s <= f.StepCount; s++)
+                {
+                    f.GoToStep(s);
+                    Application.DoEvents();
+                    if (s == 3) Shot(t, f, ShotPrefix + "cats_background");
+                }
+                t.Check(string.IsNullOrEmpty(f.LastError), "colours: walking to Export has no errors: " + f.LastError);
+                t.Equal(f.ExportStep, f.CurrentStep, "colours: reached the export step");
+                string dir = Path.Combine(t.OutDir, "uiproject");
+                Directory.CreateDirectory(dir);
+                string pp = Path.Combine(dir, "colours test.laserlayer");
+                t.Check(f.SaveProjectTo(pp), "colours: save project");
+                f2 = new MainForm(new AppSettings());
+                f2.SaveSettingsOnClose = false;
+                f2.StartPosition = FormStartPosition.Manual;
+                f2.Location = new Point(-32000, -32000);
+                f2.ShowInTaskbar = false;
+                f2.Show();
+                Application.DoEvents();
+                t.Check(f2.OpenProject(pp), "colours: reopen project");
+                t.Check(((RadioButton)GetF(f2, "rbModeColors")).Checked, "colours: mode comes back");
+                System.Collections.Generic.List<byte> g2 = f2.PaletteGrays;
+                t.Equal(cols.Count, g2.Count, "colours: palette size comes back");
+                bool same = g2.Count == cols.Count;
+                for (int i = 1; same && i < g2.Count; i++) if (g2[i] != (i == greenIdx ? 178 : 0)) same = false;
+                t.Check(same, "colours: greys come back");
+                t.Check(!f2.Dirty, "colours: a reopened project is not dirty");
+                // difference change keeps the greys of colours that are still there
+                NumericUpDown nd = (NumericUpDown)GetF(f2, "nudColorDiff");
+                nd.Value = 70;
+                Application.DoEvents();
+                t.Check(f2.Dirty, "colours: changing the colour difference marks the project dirty");
+                ListView lv2 = (ListView)GetF(f2, "lvColors");
+                t.Check(lv2.Items.Count >= 2, "colours: the table is refilled after a new colour difference");
             }
             finally
             {

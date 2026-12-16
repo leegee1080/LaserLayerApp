@@ -29,6 +29,8 @@ namespace LaserLayer.Tests
             ProjectFiles(t);
             t.Section("Grey tones");
             GreyTones(t);
+            t.Section("Colours");
+            Colours(t);
             t.Section("Contours");
             ContourTests(t);
             t.Section("Layers sample");
@@ -181,6 +183,32 @@ namespace LaserLayer.Tests
             t.Check(allOk, "every effect burns something and only inside engraved pieces");
             gallery.Save(Path.Combine(t.OutDir, "effects_gallery.png"), ImageFormat.Png);
             gg.Dispose(); font.Dispose(); gallery.Dispose();
+
+            // darkness: scales how dark the engraving burns
+            LayerPlan pd = LayerBuilder.ClonePlan(plan);
+            LayerBuilder.SetEffect(src, pd, new int[] { panel }, 2, EngraveEffect.Solid);
+            LayerBuilder.SetDarkness(src, pd, new int[] { panel }, 2, 40);
+            LayerBuilder.SetDarkness(src, pd, new int[] { panel }, 2, 50);
+            LayerResult rd = LayerBuilder.BuildLevels(src, pd);
+            Point pp = src.Map.Regions[panel].Interior;
+            t.Equal(128, (int)rd.EngraveMaps[2][pp.Y * w + pp.X], "Solid at 50% darkness burns half (128)");
+            int darkEdits = 0;
+            foreach (RegionEdit e in pd.Edits) if (e.Kind == EditKind.Darkness) darkEdits++;
+            t.Equal(1, darkEdits, "moving the slider again replaces the darkness, no pile-up");
+            t.Equal(50, LayerBuilder.GetToolState(rd, new int[] { panel }, 2).CommonDarkness, "tool state shows the darkness");
+            LayerPlan pm = LayerBuilder.ClonePlan(pd);
+            LayerBuilder.SetEngrave(src, pm, new int[] { fish }, 2, true);
+            t.Equal(-1, LayerBuilder.GetToolState(LayerBuilder.BuildLevels(src, pm), new int[] { panel, fish }, 2).CommonDarkness, "mixed darkness shows mixed");
+            LayerBuilder.SetDarkness(src, pd, new int[] { panel }, 2, 0);
+            rd = LayerBuilder.BuildLevels(src, pd);
+            t.Check(rd.EngraveMaps[2] == null || rd.EngraveMaps[2][pp.Y * w + pp.X] == 255, "0% darkness burns nothing");
+            DesignRecipe drc = new DesignRecipe(); drc.Name = "d"; drc.SourceGray = g; drc.WidthMm = 80; drc.Plan = pd;
+            LaserLayerProject dpr = new LaserLayerProject(); dpr.Current = drc;
+            string dpath = Path.Combine(t.OutDir, "darkness.laserlayer");
+            ProjectFile.Save(dpath, dpr);
+            bool kept = false;
+            foreach (RegionEdit e in ProjectFile.Load(dpath).Current.Plan.Edits) if (e.Kind == EditKind.Darkness && e.Strength == 0) kept = true;
+            t.Check(kept, "project keeps the darkness");
 
             // exact values for simple effects
             LayerPlan ps = LayerBuilder.ClonePlan(plan);
@@ -456,6 +484,94 @@ namespace LaserLayer.Tests
             for (int k = 1; k <= 3; k++)
                 using (Bitmap pg = LayerOverlay.RenderPage(bs, br, k, null, new AppSettings().WoodColor))
                     pg.Save(Path.Combine(t.OutDir, "brittany_layer" + (k - 1) + ".png"), ImageFormat.Png);
+        }
+
+        private static void FillColor(ColorImage img, int x0, int y0, int x1, int y1, Color c)
+        {
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    int i = (y * img.Width + x) * 3;
+                    img.Rgb[i] = c.R; img.Rgb[i + 1] = c.G; img.Rgb[i + 2] = c.B;
+                }
+        }
+
+        private static void Colours(T t)
+        {
+            // white background, blue frame, green panel inside, yellow and red patches on the green (touching)
+            ColorImage img = new ColorImage(200, 200);
+            FillColor(img, 0, 0, 199, 199, Color.White);
+            FillColor(img, 20, 20, 179, 179, Color.FromArgb(40, 30, 230));
+            FillColor(img, 35, 35, 164, 164, Color.FromArgb(30, 240, 60));
+            FillColor(img, 60, 60, 99, 99, Color.FromArgb(250, 240, 20));
+            FillColor(img, 100, 60, 139, 99, Color.FromArgb(240, 20, 20));
+            // a soft anti-aliased edge between blue and white along the left side (blend colours)
+            for (int y = 20; y < 180; y++) { FillColor(img, 18, y, 18, y, Color.FromArgb(150, 140, 245)); FillColor(img, 19, y, 19, y, Color.FromArgb(95, 85, 238)); }
+            t.Check(ColorSegmenter.HasColor(img), "a coloured image is detected as colour");
+            List<ColorEntry> pal = ColorSegmenter.FindPalette(img, 60);
+            t.Equal(5, pal.Count, "palette = white, blue, green, yellow, red (edge blends left out)");
+            t.Equal(Color.White.ToArgb() & 0xF0F0F0, pal[0].Color.ToArgb() & 0xF0F0F0, "background colour first");
+            ColorOptions o = new ColorOptions();
+            o.Palette = pal;
+            int yellow = -1, blue = -1, red = -1, green = -1;
+            for (int i = 0; i < pal.Count; i++)
+            {
+                Color c = pal[i].Color;
+                if (c.R > 200 && c.G > 200 && c.B < 100) yellow = i;
+                else if (c.B > 180 && c.R < 100) blue = i;
+                else if (c.R > 200 && c.G < 100) red = i;
+                else if (c.G > 180 && c.R < 100) green = i;
+            }
+            t.Check(yellow > 0 && blue > 0 && red > 0 && green > 0, "found yellow, blue, red and green");
+            if (yellow < 0 || blue < 0 || red < 0 || green < 0) return;
+            // the user's choice: yellow and blue black, red black too, green 30% grey
+            pal[yellow].Gray = 0; pal[blue].Gray = 0; pal[red].Gray = 0; pal[green].Gray = (byte)Math.Round(255 * 0.7);
+            ProcessedSource src = Pipeline.PrepareColors(img, o, 18.0, 10.0);
+            int m = src.MarginPx;
+            Func<int, int, int> lab = delegate(int sx, int sy) { return src.Map.LabelAt(sx - 18 + m, sy - 18 + m); };
+            int ry = lab(80, 80), rr = lab(120, 80), rg = lab(50, 50), rb = lab(25, 100);
+            t.Check(ry > 0 && rr > 0 && ry != rr, "yellow and red touch and have the same grey, yet are separate shapes");
+            t.Check(rg > 0 && ry != rg && rb != rg && rb > 0, "green and blue are their own shapes");
+            t.Equal(0, (int)src.Map.Regions[ry].Tone, "yellow region engraves as black");
+            t.Equal((int)pal[green].Gray, (int)src.Map.Regions[rg].Tone, "green engraves as the chosen 30% grey");
+            t.Check(src.Map.Regions[ry].ParentId == rg && src.Map.Regions[rg].Depth == 2, "patches sit on the green panel, which sits on the blue frame");
+            LayerPlan plan = new LayerPlan(); plan.LayerCount = 3;
+            LayerBuilder.SetEngrave(src, plan, new int[] { rg, ry }, 2, true);
+            LayerResult r = LayerBuilder.Build(src, plan);
+            t.Equal((int)pal[green].Gray, (int)r.Engraves[2][50 - 18 + m, 50 - 18 + m], "engraving burns the chosen grey");
+            CheckInvariants(t, src, r, "colours");
+            // project round trip with the colour image and the greys
+            DesignRecipe rec = new DesignRecipe();
+            rec.Name = "col"; rec.SourceGray = ColorSegmenter.ToGray(img); rec.SourceColor = img; rec.Mode = ShapeMode.Colors;
+            rec.Colors = o; rec.WidthMm = 18.0; rec.Plan = plan;
+            LaserLayerProject pr = new LaserLayerProject(); pr.Current = rec;
+            string path = Path.Combine(t.OutDir, "colours.laserlayer");
+            ProjectFile.Save(path, pr);
+            DesignRecipe back = ProjectFile.Load(path).Current;
+            t.Check(back.Mode == ShapeMode.Colors && back.SourceColor != null && back.Colors.Palette.Count == 5 &&
+                    back.Colors.Palette[yellow].Gray == 0 && back.Colors.Palette[green].Gray == pal[green].Gray, "project keeps the colour image and greys");
+            GrayImage wg; int th; ProcessedSource s2; LayerResult r2;
+            ProjectFile.Rebuild(back, 10.0, out wg, out th, out s2, out r2);
+            t.Check(s2.Mode == ShapeMode.Colors && s2.Map.Regions.Count == src.Map.Regions.Count, "reopened colour project rebuilds the same shapes");
+
+            // the user's cat example, if present
+            string cats = t.ExamplesDir != null ? Path.Combine(t.ExamplesDir, "cats_colors.jpg") : null;
+            if (cats == null || !File.Exists(cats)) { Console.WriteLine("  (colour cat example not present)"); return; }
+            ColorImage ci = ColorSegmenter.LoadColor(cats);
+            t.Check(ColorSegmenter.HasColor(ci), "cats: detected as colour");
+            List<ColorEntry> cp = null;
+            t.Timed("FindPalette cats 2000 px", 3000, delegate { cp = ColorSegmenter.FindPalette(ci, 60); });
+            string names = "";
+            foreach (ColorEntry e in cp) names += String.Format("#{0:X2}{1:X2}{2:X2}({3:0.0}%) ", e.Color.R, e.Color.G, e.Color.B, e.Share * 100);
+            Console.WriteLine("  cats palette: " + names);
+            t.Check(cp.Count >= 5 && cp.Count <= 7, "cats palette is about white, blue, green, yellow, red (" + cp.Count + ")");
+            ColorOptions co = new ColorOptions(); co.Palette = cp;
+            ProcessedSource cs = null;
+            t.Timed("PrepareColors cats 80 mm", 5000, delegate { cs = Pipeline.PrepareColors(ci, co, 80.0, 10.0); });
+            Console.WriteLine("  cats: " + cs.Map.Regions.Count + " shapes, max depth " + cs.Map.MaxDepth);
+            LayerResult cr = LayerBuilder.Build(cs, new LayerPlan());
+            CheckInvariants(t, cs, cr, "cats");
+            using (Bitmap pv = ColorSegmenter.RenderPreview(ColorSegmenter.Resize(ci, 1000, 1000), co, 12.5)) pv.Save(Path.Combine(t.OutDir, "cats_shapes.png"), ImageFormat.Png);
         }
 
         private static void ContourTests(T t)

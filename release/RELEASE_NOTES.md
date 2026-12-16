@@ -1,22 +1,64 @@
-# LaserLayer 1.4.0 - 2026-12-13
+# LaserLayer 1.5.1 - 2026-12-15
+
+## What's new
+
+- Darkness slider for engraving: once an effect is chosen on a layer page, a slider (0-100 %) sets how
+  dark the selected pieces burn. 100 % is the effect at full strength, 50 % burns half as dark, 0 % burns
+  nothing. It is set per piece and per layer, can be undone, and is saved in project files.
+
+## Requirements
+
+- Windows 10 or 11. Nothing to install. A single LaserLayer.exe, about 250 KB.
+
+## 1.5.0 - 2026-12-13
 
 LaserLayer turns one JPG or PNG into stacked layers for LaserGRBL.
 The background is layer 0, and layers 1 to 3 are glued on top of it. Each layer
 has its own wizard page. Export writes one set of files per layer, or one sheet.
 
-## What's new
+### What's new
+
+- Shapes from: step 1 Import has a third choice, "Colours (each colour is a shape)". It is suggested for images that contain colour. Colour the areas of your design in a paint program to say exactly which parts are separate (e.g. outlines blue, fur green, stripes yellow, eyes red).
+- Colour table: "Colours (pick what each one engraves as)" lists every colour found, with its share. Set "Engrave as" (% burn: 100% = black, 0% = none) per colour with the number box or the Black / 70% / 50% / 30% / None buttons. Select several rows to set them at once. The Background row is never cut or engraved.
+- Every colour is its own shape, even when two colours engrave as the same grey. Colours that only appear where two colours blend at an edge are not listed. "Colour difference" (default 60) and "Find colours again" control how close colours merge. A JPG may show an extra shade of a colour (e.g. a darker blue inside outlines): give it the same % as that colour.
+- Thin coloured lines (thinner than 0.8 mm) become engraved detail on the shape around them, burned in their chosen grey, instead of tiny cut pieces. Un-press Merge into surrounding on a layer page to cut one as its own piece.
+- Projects save the colour image and every colour's grey.
+
+### Requirements
+
+- Windows 10 or 11. Nothing to install: it uses the .NET Framework built into Windows.
+- A single LaserLayer.exe, about 250 KB. Copy it anywhere and run it.
+
+### Known limitations
+
+- Shapes that touch each other are one piece in black-and-white mode. There is no split tool, so leave a gap in your design if two parts must be cut separately.
+- LaserGRBL does not read the DPI stored in the PNG files, so type the size shown on the Export step for every file.
+- Big designs are slow, and more layers take longer. Lower the Resolution in Preferences if needed.
+- The "Add another design" and the Open/Save project file dialogs are not covered by the automated tests.
+- Tested at 100% display scaling and at a simulated 150%. Not yet tested in LaserGRBL itself.
+- The shapes preview on step 1 is an estimate made before the size is set. The Size step and later use the final size.
+
+See TUTORIAL.txt in this folder for step-by-step instructions.
+
+## 1.4.0 - 2026-12-13
+
+LaserLayer turns one JPG or PNG into stacked layers for LaserGRBL.
+The background is layer 0, and layers 1 to 3 are glued on top of it. Each layer
+has its own wizard page. Export writes one set of files per layer, or one sheet.
+
+### What's new
 
 - Shapes from: step 1 Import has a new choice. "Black and white (threshold)" works as before. "Grey tones (each flat tone is a shape)" makes every flat grey tone its own shape, even where different tones touch. The app suggests one for each image ("Suggested for this image").
 - Grey tones: shading, glows, dithering and patterns inside a shape stay part of that shape. Thin line drawings (thinner than 0.8 mm, like eyes or a smile) are kept as engraved detail, not cut as pieces.
 - Grey-tone settings: "Tone difference" (default 8; lower it if two shapes merge, raise it if one shape splits) and "Ignore texture finer than" (default 0.30 mm). The right preview shows "Shapes (what will be cut)" with shape borders in blue. Invert still works. Engraving still copies the image's own grey tones exactly.
 - Projects remember the shape mode and its settings. Black-and-white mode works exactly as before, so older projects build the same files.
 
-## Requirements
+### Requirements
 
 - Windows 10 or 11. Nothing to install: it uses the .NET Framework built into Windows.
 - A single LaserLayer.exe, about 230 KB. Copy it anywhere and run it.
 
-## Known limitations
+### Known limitations
 
 - Shapes that touch each other are one piece in black-and-white mode. There is no split tool, so leave a gap in your design if two parts must be cut separately.
 - LaserGRBL does not read the DPI stored in the PNG files, so type the size shown on the Export step for every file.

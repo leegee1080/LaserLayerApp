@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -101,7 +102,16 @@ namespace LaserLayer
         private TableLayoutPanel imageTable;
         private ImageCanvas cvOriginal, cvBw;
         private CheckBox chkAuto, chkInvert;
-        private RadioButton rbModeBw, rbModeTones;
+        private RadioButton rbModeBw, rbModeTones, rbModeColors;
+        private Label lblSugColors;
+        private Panel pnlColors;
+        private ListView lvColors;
+        private ImageList colorImages;
+        private NumericUpDown nudColorGray, nudColorDiff;
+        private Button[] btnQuickGray;
+        private Button btnFindColors;
+        private ColorImage sourceColor, dispColor;
+        private ColorOptions colorOptions = new ColorOptions();
         private Label lblSugBw, lblSugTones, lblThTitle, lblToneDiff, lblTexture, lblTexUnit, lblImgTitle2;
         private FlowLayoutPanel flowMode, flowToneNotes;
         private NumericUpDown nudToneDiff, nudTexture;
@@ -124,6 +134,10 @@ namespace LaserLayer
         private Label lblLayerTitle, lblLayerInfo, lblSelCount, lblEffectDesc;
         private CheckBox chkOnLayer, chkHole, chkMerge, chkJoin, chkEngrave;
         private ComboBox cboEffect;
+        private FlowLayoutPanel darkRow;
+        private TrackBar trkDark;
+        private Label lblDarkVal;
+        private System.Windows.Forms.Timer darkTimer;
         private Button btnSelAll, btnClearSel, btnResetSel, btnUndo, btnResetLayer;
         private bool suppressTools;
         private List<Swatch> legendSwatches = new List<Swatch>();
@@ -215,6 +229,8 @@ namespace LaserLayer
             {
                 if (SaveSettingsOnClose) settings.Save();
                 DisposeBitmaps();
+                if (lvColors != null) lvColors.SmallImageList = null;
+                if (colorImages != null) { colorImages.Dispose(); colorImages = null; }
                 if (cellMenu != null) { cellMenu.Dispose(); cellMenu = null; }
                 if (smallFont != null) { smallFont.Dispose(); smallFont = null; }
             };
@@ -304,7 +320,7 @@ namespace LaserLayer
             ToolStripMenuItem about = new ToolStripMenuItem("&About LaserLayer");
             about.Click += delegate
             {
-                Msg("LaserLayer 1.4 - layered laser art for LaserGRBL\r\n\r\nAn app made by Mitch for big duu and little duu.",
+                Msg("LaserLayer 1.5.1 - layered laser art for LaserGRBL\r\n\r\nAn app made by Mitch for big duu and little duu.",
                     "About LaserLayer", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
             help.DropDownItems.Add(tut);
@@ -428,7 +444,7 @@ namespace LaserLayer
             flowMode = new FlowLayoutPanel();
             flowMode.AutoSize = true;
             flowMode.Dock = DockStyle.Fill;
-            flowMode.WrapContents = false;
+            flowMode.WrapContents = true;
             Label shl = NewLabel("Shapes from");
             rbModeBw = new RadioButton();
             rbModeBw.Text = "Black and white (threshold)";
@@ -449,11 +465,23 @@ namespace LaserLayer
             lblSugTones.ForeColor = SystemColors.GrayText;
             lblSugTones.Visible = false;
             lblSugTones.Margin = new Padding(0, UiUtil.S(8), UiUtil.S(3), UiUtil.S(3));
+            rbModeColors = new RadioButton();
+            rbModeColors.Text = "Colours (each colour is a shape)";
+            rbModeColors.AutoSize = true;
+            rbModeColors.Enabled = false;
+            rbModeColors.Margin = new Padding(UiUtil.S(14), UiUtil.S(6), UiUtil.S(3), UiUtil.S(3));
+            rbModeColors.CheckedChanged += delegate { if (rbModeColors.Checked) OnShapeModeChanged(); };
+            lblSugColors = NewLabel("Suggested for this image");
+            lblSugColors.ForeColor = SystemColors.GrayText;
+            lblSugColors.Visible = false;
+            lblSugColors.Margin = new Padding(0, UiUtil.S(8), UiUtil.S(3), UiUtil.S(3));
             flowMode.Controls.Add(shl);
             flowMode.Controls.Add(rbModeBw);
             flowMode.Controls.Add(lblSugBw);
             flowMode.Controls.Add(rbModeTones);
             flowMode.Controls.Add(lblSugTones);
+            flowMode.Controls.Add(rbModeColors);
+            flowMode.Controls.Add(lblSugColors);
             t.Controls.Add(flowMode, 0, 1);
 
             FlowLayoutPanel ctl = new FlowLayoutPanel();
@@ -550,27 +578,130 @@ namespace LaserLayer
 
             imageTable = new TableLayoutPanel();
             imageTable.Dock = DockStyle.Fill;
-            imageTable.ColumnCount = 2;
+            imageTable.ColumnCount = 3;
             imageTable.RowCount = 2;
+            imageTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0f));
             imageTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             imageTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             imageTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             imageTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            imageTable.Controls.Add(NewLabel("Original"), 0, 0);
+            imageTable.Controls.Add(NewLabel("Original"), 1, 0);
             lblImgTitle2 = NewLabel("Black & white (what will be cut)");
-            imageTable.Controls.Add(lblImgTitle2, 1, 0);
+            imageTable.Controls.Add(lblImgTitle2, 2, 0);
             cvOriginal = NewCanvas();
             cvBw = NewCanvas();
             cvOriginal.Margin = new Padding(UiUtil.S(3));
             cvBw.Margin = new Padding(UiUtil.S(3));
-            imageTable.Controls.Add(cvOriginal, 0, 1);
-            imageTable.Controls.Add(cvBw, 1, 1);
+            imageTable.Controls.Add(cvOriginal, 1, 1);
+            imageTable.Controls.Add(cvBw, 2, 1);
+            BuildColorPanel();
+            imageTable.Controls.Add(pnlColors, 0, 0);
+            imageTable.SetRowSpan(pnlColors, 2);
             imageTable.Visible = false;
             area.Controls.Add(imageTable);
             area.Controls.Add(emptyLabel);
             t.Controls.Add(area, 0, 5);
             p.Controls.Add(t);
             ApplyModeUi();
+        }
+
+        private const int ColorPanelWidth = 410;
+
+        /// <summary>The colour table and its controls: the left column of step 1 in colour mode.</summary>
+        private void BuildColorPanel()
+        {
+            pnlColors = new Panel();
+            pnlColors.Dock = DockStyle.Fill;
+            pnlColors.Visible = false;
+            TableLayoutPanel c = new TableLayoutPanel();
+            c.Dock = DockStyle.Fill;
+            c.ColumnCount = 1;
+            c.RowCount = 5;
+            c.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            c.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            c.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            c.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            c.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            Label title = NewLabel("Colours (pick what each one engraves as)");
+            c.Controls.Add(title, 0, 0);
+
+            colorImages = new ImageList();
+            colorImages.ColorDepth = ColorDepth.Depth24Bit;
+            colorImages.ImageSize = new Size(UiUtil.S(16), UiUtil.S(16));
+            lvColors = new ListView();
+            lvColors.Dock = DockStyle.Fill;
+            lvColors.View = View.Details;
+            lvColors.CheckBoxes = false;
+            lvColors.FullRowSelect = true;
+            lvColors.MultiSelect = true;
+            lvColors.HideSelection = false;
+            lvColors.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            lvColors.SmallImageList = colorImages;
+            lvColors.Margin = new Padding(UiUtil.S(3));
+            lvColors.Columns.Add("Colour", UiUtil.S(105));
+            lvColors.Columns.Add("Hex", UiUtil.S(70));
+            lvColors.Columns.Add("Share", UiUtil.S(55));
+            lvColors.Columns.Add("Engrave as", UiUtil.S(85));
+            lvColors.SelectedIndexChanged += delegate { OnColorSelectionChanged(); };
+            c.Controls.Add(lvColors, 0, 1);
+
+            FlowLayoutPanel g = new FlowLayoutPanel();
+            g.AutoSize = true;
+            g.Dock = DockStyle.Fill;
+            g.WrapContents = true;
+            Label gl = NewLabel("Engrave as");
+            nudColorGray = new NumericUpDown();
+            nudColorGray.Minimum = 0;
+            nudColorGray.Maximum = 100;
+            nudColorGray.Width = UiUtil.S(56);
+            nudColorGray.Enabled = false;
+            nudColorGray.Margin = new Padding(UiUtil.S(3), UiUtil.S(3), 0, UiUtil.S(3));
+            nudColorGray.ValueChanged += delegate { OnColorGrayBox(); };
+            Label gp = NewLabel("% burn");
+            gp.Margin = new Padding(0, UiUtil.S(6), UiUtil.S(8), UiUtil.S(3));
+            g.Controls.Add(gl);
+            g.Controls.Add(nudColorGray);
+            g.Controls.Add(gp);
+            string[] qn = { "Black", "70%", "50%", "30%", "None" };
+            int[] qv = { 100, 70, 50, 30, 0 };
+            btnQuickGray = new Button[qn.Length];
+            for (int i = 0; i < qn.Length; i++)
+            {
+                int pct = qv[i];
+                Button b = NewButton(qn[i], 52, delegate { ApplyGrayPct(pct); });
+                b.Height = UiUtil.S(26);
+                b.Margin = new Padding(UiUtil.S(2));
+                b.Enabled = false;
+                btnQuickGray[i] = b;
+                g.Controls.Add(b);
+            }
+            c.Controls.Add(g, 0, 2);
+
+            FlowLayoutPanel d = new FlowLayoutPanel();
+            d.AutoSize = true;
+            d.Dock = DockStyle.Fill;
+            d.WrapContents = true;
+            Label dl = NewLabel("Colour difference");
+            nudColorDiff = new NumericUpDown();
+            nudColorDiff.Minimum = 10;
+            nudColorDiff.Maximum = 150;
+            nudColorDiff.Value = new ColorOptions().ColorDifference;
+            nudColorDiff.Width = UiUtil.S(56);
+            nudColorDiff.Margin = new Padding(UiUtil.S(3), UiUtil.S(3), UiUtil.S(8), UiUtil.S(3));
+            nudColorDiff.ValueChanged += delegate { OnColorDiffChanged(); };
+            btnFindColors = NewButton("Find colours again", 140, delegate { RefindPalette(); });
+            btnFindColors.Height = UiUtil.S(26);
+            d.Controls.Add(dl);
+            d.Controls.Add(nudColorDiff);
+            d.Controls.Add(btnFindColors);
+            c.Controls.Add(d, 0, 3);
+
+            Label cap = NewLabel("Colours closer than the difference count as one colour. Each colour becomes its own shape, even when two colours engrave as the same grey.");
+            cap.ForeColor = SystemColors.GrayText;
+            cap.MaximumSize = new Size(UiUtil.S(ColorPanelWidth - 20), 0);
+            c.Controls.Add(cap, 0, 4);
+            pnlColors.Controls.Add(c);
         }
 
         // ---- step 2 ----
@@ -797,6 +928,41 @@ namespace LaserLayer
             engRow.Controls.Add(chkEngrave);
             engRow.Controls.Add(effRow);
             left.Controls.Add(engRow);
+
+            // darkness of the engraving, shown once an effect is chosen
+            darkRow = new FlowLayoutPanel();
+            darkRow.AutoSize = true;
+            darkRow.WrapContents = false;
+            darkRow.Margin = new Padding(0);
+            Label darkLabel = NewLabel("Darkness");
+            darkLabel.Margin = new Padding(UiUtil.S(3), UiUtil.S(8), UiUtil.S(3), UiUtil.S(3));
+            trkDark = new TrackBar();
+            trkDark.Minimum = 0;
+            trkDark.Maximum = 100;
+            trkDark.TickFrequency = 10;
+            trkDark.SmallChange = 1;
+            trkDark.LargeChange = 10;
+            trkDark.Value = 100;
+            trkDark.Width = UiUtil.S(190);
+            trkDark.AutoSize = false;
+            trkDark.Height = UiUtil.S(30);
+            lblDarkVal = NewLabel("100%");
+            lblDarkVal.Margin = new Padding(UiUtil.S(3), UiUtil.S(8), UiUtil.S(3), UiUtil.S(3));
+            darkTimer = new System.Windows.Forms.Timer();
+            darkTimer.Interval = 250;
+            darkTimer.Tick += delegate { darkTimer.Stop(); ApplyDarkness(); };
+            trkDark.ValueChanged += delegate
+            {
+                lblDarkVal.Text = trkDark.Value + "%";
+                if (suppressTools) return;
+                darkTimer.Stop();
+                darkTimer.Start();
+            };
+            darkRow.Controls.Add(darkLabel);
+            darkRow.Controls.Add(trkDark);
+            darkRow.Controls.Add(lblDarkVal);
+            darkRow.Visible = false;
+            left.Controls.Add(darkRow);
             left.Controls.Add(lblEffectDesc);
 
             btnSelAll = LayerButton("Select all", delegate { DoSelectAll(); });
@@ -1096,9 +1262,20 @@ namespace LaserLayer
         public bool OpenImage(string path)
         {
             GrayImage g = null;
+            ColorImage ci = null;
             try
             {
-                RunBusy("Opening the image…", delegate { g = ImageOps.LoadGray(path); });
+                RunBusy("Opening the image…", delegate
+                {
+                    g = ImageOps.LoadGray(path);
+                    try
+                    {
+                        ci = ColorSegmenter.LoadColor(path);
+                        if (!ColorSegmenter.HasColor(ci)) ci = null;
+                    }
+                    catch (NotImplementedException) { throw; }
+                    catch (Exception) { ci = null; }
+                });
             }
             catch (NotImplementedException) { throw; }
             catch (Exception ex)
@@ -1109,6 +1286,9 @@ namespace LaserLayer
             }
             sourcePath = path;
             sourceGray = g;
+            sourceColor = ci;
+            colorOptions = new ColorOptions();
+            if (sourceColor != null) colorOptions.Palette = ColorSegmenter.FindPalette(sourceColor, colorOptions.ColorDifference);
             designName = Exporter.SafeName(Path.GetFileNameWithoutExtension(path));
             projectPath = null;
             dirty = false;
@@ -1134,9 +1314,13 @@ namespace LaserLayer
             textureMm = defTones.TextureMm;
             toneMinWidthMm = defTones.MinWidthMm;
             ConfigureTextureBox();
-            suggestedMode = ToneSegmenter.SuggestMode(sourceGray);
+            nudColorDiff.Value = colorOptions.ColorDifference;
+            suggestedMode = sourceColor != null ? ShapeMode.Colors : ToneSegmenter.SuggestMode(sourceGray);
+            rbModeColors.Enabled = sourceColor != null;
             rbModeBw.Checked = suggestedMode == ShapeMode.BlackWhite;
             rbModeTones.Checked = suggestedMode == ShapeMode.Tones;
+            rbModeColors.Checked = suggestedMode == ShapeMode.Colors;
+            FillColorTable();
             ApplyModeUi();
             suppress = false;
             try
@@ -1378,7 +1562,7 @@ namespace LaserLayer
                     string.Join(", ", names.ToArray()) + "). Finish this design to add it.");
             }
             else if (step == 1)
-                SetStatus(sourceGray == null ? "Open an image to begin." : (ToneMode ? "Check the shapes preview, then press Next." : "Check the black-and-white preview, then press Next."));
+                SetStatus(sourceGray == null ? "Open an image to begin." : ((ToneMode || ColorMode) ? "Check the shapes preview, then press Next." : "Check the black-and-white preview, then press Next."));
             else if (step == 2)
                 SetStatus("Choose the final width of the design and the number of layers.");
             else if (IsLayerStep(step))
@@ -1673,6 +1857,7 @@ namespace LaserLayer
         private void DisposeBitmaps()
         {
             previewTimer.Stop();
+            if (darkTimer != null) darkTimer.Stop();
             DisposeBmp(ref origBmp); DisposeBmp(ref bwBmp); DisposeBmp(ref sizeBmp);
             if (cvLayers != null) { cvLayers.AntPaths = null; cvLayers.Image = null; }
             DisposeBmp(ref overlayBmp);
@@ -1708,15 +1893,33 @@ namespace LaserLayer
             trackTh.Value = Math.Max(1, Math.Min(254, otsu));
             lblThValue.Text = CurrentThreshold().ToString();
             suppress = false;
-            Bitmap ob = origBmp;
-            origBmp = ImageOps.ToBitmap(dispSrc);
-            cvOriginal.Image = origBmp;
-            if (ob != null) ob.Dispose();
+            dispColor = sourceColor == null ? null : ReducedColor(sourceColor);
+            RefreshOriginal();
             UpdateBw();
             lblInfo.Text = Path.GetFileName(sourcePath) + "    " + sourceGray.Width + " x " + sourceGray.Height + " px";
             emptyLabel.Visible = false;
             imageTable.Visible = true;
         }
+
+        private static ColorImage ReducedColor(ColorImage c)
+        {
+            int max = Math.Max(c.Width, c.Height);
+            if (max <= 1400) return c;
+            double sc = 1400.0 / max;
+            return ColorSegmenter.Resize(c, Math.Max(1, (int)Math.Round(c.Width * sc)), Math.Max(1, (int)Math.Round(c.Height * sc)));
+        }
+
+        /// <summary>The left preview: the image in colour in colour mode, otherwise grey.</summary>
+        private void RefreshOriginal()
+        {
+            if (dispSrc == null) return;
+            Bitmap ob = origBmp;
+            origBmp = (ColorMode && dispColor != null) ? ColorSegmenter.ToBitmap(dispColor) : ImageOps.ToBitmap(dispSrc);
+            cvOriginal.Image = origBmp;
+            if (ob != null) ob.Dispose();
+        }
+
+        private bool ColorMode { get { return rbModeColors != null && rbModeColors.Checked && sourceColor != null; } }
 
         private bool ToneMode { get { return rbModeTones != null && rbModeTones.Checked; } }
 
@@ -1747,19 +1950,24 @@ namespace LaserLayer
         /// <summary>Show the controls and the preview title that belong to the chosen shape mode.</summary>
         private void ApplyModeUi()
         {
+            bool cols = ColorMode;
             bool tones = ToneMode;
-            chkAuto.Visible = !tones;
-            lblThTitle.Visible = !tones;
-            trackTh.Visible = !tones;
-            lblThValue.Visible = !tones;
+            chkAuto.Visible = !tones && !cols;
+            lblThTitle.Visible = !tones && !cols;
+            trackTh.Visible = !tones && !cols;
+            lblThValue.Visible = !tones && !cols;
+            chkInvert.Visible = !cols;
+            pnlColors.Visible = cols;
+            imageTable.ColumnStyles[0].Width = cols ? UiUtil.S(ColorPanelWidth) : 0;
             lblToneDiff.Visible = tones;
             nudToneDiff.Visible = tones;
             lblTexture.Visible = tones;
             nudTexture.Visible = tones;
             lblTexUnit.Visible = tones;
             flowToneNotes.Visible = tones;
-            lblImgTitle2.Text = tones ? "Shapes (what will be cut)" : "Black & white (what will be cut)";
+            lblImgTitle2.Text = (tones || cols) ? "Shapes (what will be cut)" : "Black & white (what will be cut)";
             bool have = sourceGray != null;
+            lblSugColors.Visible = have && suggestedMode == ShapeMode.Colors;
             lblSugBw.Visible = have && suggestedMode == ShapeMode.BlackWhite;
             lblSugTones.Visible = have && suggestedMode == ShapeMode.Tones;
         }
@@ -1772,8 +1980,206 @@ namespace LaserLayer
             boundsValid = false;
             step2PreviewKey = null;
             ApplyModeUi();
+            RefreshOriginal();
             UpdateBw();
             UpdateChrome();
+        }
+
+        // ---- colour table ----
+
+        private static int GrayToPct(byte gray) { return (int)Math.Round((255 - gray) / 2.55, MidpointRounding.AwayFromZero); }
+        private static byte PctToGray(int pct) { return (byte)Math.Max(0, Math.Min(255, 255 - (int)Math.Round(pct * 2.55, MidpointRounding.AwayFromZero))); }
+
+        private static string HexOf(Color c) { return String.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B); }
+
+        private static Bitmap Swatch(Color c, int size)
+        {
+            Bitmap b = new Bitmap(size, size);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.Clear(Color.White);
+                using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, 1, 1, size - 3, size - 3);
+                g.DrawRectangle(Pens.Gray, 0, 0, size - 2, size - 2);
+            }
+            return b;
+        }
+
+        private void SetRowText(int i)
+        {
+            ColorEntry e = colorOptions.Palette[i];
+            ListViewItem it = lvColors.Items[i];
+            it.SubItems[1].Text = HexOf(e.Color);
+            it.SubItems[2].Text = (e.Share * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+            it.SubItems[3].Text = i == 0 ? "—" : GrayToPct(e.Gray) + "%";
+        }
+
+        /// <summary>Rebuild the table rows from colorOptions.Palette.</summary>
+        private void FillColorTable()
+        {
+            bool old = suppress;
+            suppress = true;
+            lvColors.BeginUpdate();
+            lvColors.Items.Clear();
+            ImageList oldImages = colorImages;
+            ImageList newImages = new ImageList();
+            newImages.ColorDepth = ColorDepth.Depth24Bit;
+            newImages.ImageSize = new Size(UiUtil.S(16), UiUtil.S(16));
+            List<Bitmap> swatches = new List<Bitmap>();
+            foreach (ColorEntry pe in colorOptions.Palette)
+            {
+                Bitmap sw = Swatch(pe.Color, UiUtil.S(16));
+                swatches.Add(sw);
+                newImages.Images.Add(sw);
+            }
+            IntPtr forceHandle = newImages.Handle;   // the list copies the bitmaps only when its handle is created
+            foreach (Bitmap sw in swatches) sw.Dispose();
+            colorImages = newImages;
+            lvColors.SmallImageList = colorImages;
+            if (oldImages != null) oldImages.Dispose();
+            for (int i = 0; i < colorOptions.Palette.Count; i++)
+            {
+                ColorEntry e = colorOptions.Palette[i];
+                ListViewItem it = new ListViewItem(i == 0 ? "Background" : "Colour " + i, i);
+                it.SubItems.Add("");
+                it.SubItems.Add("");
+                it.SubItems.Add("");
+                lvColors.Items.Add(it);
+                SetRowText(i);
+            }
+            lvColors.EndUpdate();
+            suppress = old;
+            OnColorSelectionChanged();
+        }
+
+        private void OnColorSelectionChanged()
+        {
+            int first = -1;
+            foreach (int i in lvColors.SelectedIndices) if (i > 0) { first = i; break; }
+            bool on = first > 0;
+            bool old = suppress;
+            suppress = true;
+            nudColorGray.Enabled = on;
+            foreach (Button b in btnQuickGray) b.Enabled = on;
+            if (on) nudColorGray.Value = GrayToPct(colorOptions.Palette[first].Gray);
+            suppress = old;
+        }
+
+        private void OnColorGrayBox()
+        {
+            if (suppress) return;
+            ApplyGrayPct((int)nudColorGray.Value);
+        }
+
+        /// <summary>Set the grey of the selected colour rows (never the background).</summary>
+        private void ApplyGrayPct(int pct)
+        {
+            byte g = PctToGray(pct);
+            bool changed = false;
+            foreach (int i in lvColors.SelectedIndices)
+            {
+                if (i <= 0 || i >= colorOptions.Palette.Count) continue;
+                colorOptions.Palette[i].Gray = g;
+                SetRowText(i);
+                changed = true;
+            }
+            if (!changed) return;
+            bool old = suppress;
+            suppress = true;
+            nudColorGray.Value = Math.Max(0, Math.Min(100, pct));
+            suppress = old;
+            OnColorsChanged();
+        }
+
+        /// <summary>Test hook: set the grey of one palette colour (0 = black .. 255 = white).</summary>
+        public void SetColorGray(int paletteIndex, byte gray)
+        {
+            if (paletteIndex <= 0 || paletteIndex >= colorOptions.Palette.Count) return;
+            colorOptions.Palette[paletteIndex].Gray = gray;
+            if (paletteIndex < lvColors.Items.Count) SetRowText(paletteIndex);
+            OnColorsChanged();
+        }
+
+        /// <summary>Test hook: the colours of the palette (background first).</summary>
+        public List<Color> PaletteColors
+        {
+            get
+            {
+                List<Color> l = new List<Color>();
+                foreach (ColorEntry e in colorOptions.Palette) l.Add(e.Color);
+                return l;
+            }
+        }
+
+        /// <summary>Test hook: the greys of the palette (background first).</summary>
+        public List<byte> PaletteGrays
+        {
+            get
+            {
+                List<byte> l = new List<byte>();
+                foreach (ColorEntry e in colorOptions.Palette) l.Add(e.Gray);
+                return l;
+            }
+        }
+
+        private void OnColorsChanged()
+        {
+            if (suppress) return;
+            MarkDirty();
+            boundsValid = false;
+            step2PreviewKey = null;
+            if (sourceColor == null) return;
+            previewTimer.Stop();
+            previewTimer.Start();
+        }
+
+        private void OnColorDiffChanged()
+        {
+            if (suppress) return;
+            RefindPalette();
+        }
+
+        /// <summary>Find the colours again at the chosen difference, keeping the greys of colours still there.</summary>
+        private void RefindPalette()
+        {
+            if (sourceColor == null) return;
+            int diff = (int)nudColorDiff.Value;
+            List<ColorEntry> pal = null;
+            UseWaitCursor = true;
+            try { pal = ColorSegmenter.FindPalette(sourceColor, diff); }
+            finally { UseWaitCursor = false; }
+            foreach (ColorEntry ne in pal)
+            {
+                ColorEntry best = null;
+                double bd = double.MaxValue;
+                foreach (ColorEntry oe in colorOptions.Palette)
+                {
+                    double dr = ne.Color.R - oe.Color.R, dg = ne.Color.G - oe.Color.G, db = ne.Color.B - oe.Color.B;
+                    double d = Math.Sqrt(dr * dr + dg * dg + db * db);
+                    if (d < bd) { bd = d; best = oe; }
+                }
+                if (best != null && bd <= diff) ne.Gray = best.Gray;
+            }
+            colorOptions.ColorDifference = diff;
+            colorOptions.Palette = pal;
+            FillColorTable();
+            OnColorsChanged();
+        }
+
+        private void UpdateColorPreview()
+        {
+            Bitmap bmp = null;
+            if (colorOptions.Palette.Count > 0)
+            {
+                double ppm = dispColor.Width / Math.Max(1.0, settings.LastWidthMm);
+                UseWaitCursor = true;
+                try { bmp = ColorSegmenter.RenderPreview(dispColor, colorOptions, ppm); }
+                finally { UseWaitCursor = false; }
+            }
+            Bitmap old = bwBmp;
+            bwBmp = bmp;
+            cvBw.Image = bwBmp;
+            if (old != null) old.Dispose();
+            lblHint.Text = colorOptions.Palette.Count < 2 ? "No colours other than the background were found. Try a smaller colour difference." : "";
         }
 
         private void OnToneOptionChanged()
@@ -1806,6 +2212,7 @@ namespace LaserLayer
         private void UpdateBw()
         {
             if (dispWork == null) return;
+            if (ColorMode && dispColor != null) { UpdateColorPreview(); return; }
             if (ToneMode) { UpdateTonePreview(); return; }
             int th = CurrentThreshold();
             Mask m = ImageOps.Threshold(dispWork, th);
@@ -1870,7 +2277,8 @@ namespace LaserLayer
         private void EnsureBounds()
         {
             if (boundsValid) return;
-            bounds = ToneMode ? Pipeline.DesignBoundsTones(workGray, CurrentTones()) : Pipeline.DesignBounds(workGray, CurrentThreshold());
+            if (ColorMode) bounds = Pipeline.DesignBoundsColors(sourceColor, colorOptions);
+            else bounds = ToneMode ? Pipeline.DesignBoundsTones(workGray, CurrentTones()) : Pipeline.DesignBounds(workGray, CurrentThreshold());
             boundsValid = true;
         }
 
@@ -1878,18 +2286,30 @@ namespace LaserLayer
         {
             EnsureBounds();
             if (bounds.IsEmpty || bounds.Width <= 0)
-                throw new InvalidOperationException(ToneMode
+                throw new InvalidOperationException(ColorMode
+                    ? "No shapes were found in this image: everything is the background colour. Try a smaller colour difference."
+                    : ToneMode
                     ? "No shapes were found in this image: everything is the background tone. Try a smaller tone difference."
                     : "No dark design was found in this image. Check the threshold or the Invert box.");
             string key = sourcePath + "|" + chkInvert.Checked + "|" + ModeKey();
             if (key != step2PreviewKey)
             {
-                GrayImage crop = Reduced(ImageOps.Crop(workGray, bounds));
                 Bitmap old = sizeBmp;
-                if (ToneMode)
+                if (ColorMode)
+                {
+                    ColorImage ccrop = ReducedColor(ColorSegmenter.Crop(sourceColor, bounds));
+                    sizeBmp = ColorSegmenter.RenderPreview(ccrop, colorOptions, ccrop.Width / Math.Max(1.0, widthMm));
+                }
+                else if (ToneMode)
+                {
+                    GrayImage crop = Reduced(ImageOps.Crop(workGray, bounds));
                     sizeBmp = ToneSegmenter.RenderPreview(crop, CurrentTones(), crop.Width / Math.Max(1.0, widthMm));
+                }
                 else
+                {
+                    GrayImage crop = Reduced(ImageOps.Crop(workGray, bounds));
                     sizeBmp = ImageOps.MaskToBitmap(ImageOps.Threshold(crop, CurrentThreshold()));
+                }
                 cvSize.Image = sizeBmp;
                 if (old != null) old.Dispose();
                 step2PreviewKey = key;
@@ -1902,6 +2322,13 @@ namespace LaserLayer
         /// <summary>The part of a cache key that depends on how shapes are found.</summary>
         private string ModeKey()
         {
+            if (ColorMode)
+            {
+                StringBuilder sb = new StringBuilder("colors" + colorOptions.ColorDifference.ToString(CultureInfo.InvariantCulture));
+                foreach (ColorEntry ce in colorOptions.Palette)
+                    sb.Append('/').Append(HexOf(ce.Color)).Append(':').Append(ce.Gray.ToString(CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
             if (!ToneMode) return CurrentThreshold().ToString(CultureInfo.InvariantCulture);
             return "tones" + nudToneDiff.Value.ToString(CultureInfo.InvariantCulture) + "/" +
                 textureMm.ToString("R", CultureInfo.InvariantCulture) + "/" +
@@ -1998,12 +2425,15 @@ namespace LaserLayer
             ProcessedSource p = null;
             GrayImage wg = workGray;
             int th = CurrentThreshold();
-            bool tones = ToneMode;
+            bool tones = ToneMode, cols = ColorMode;
             ToneOptions to = CurrentTones();
+            ColorImage sc = sourceColor;
+            ColorOptions co = colorOptions.Clone();
             double wmm = widthMm, ppm = settings.PxPerMm;
             RunBusy("Preparing the design…", delegate
             {
-                p = tones ? Pipeline.PrepareTones(wg, to, wmm, ppm) : Pipeline.Prepare(wg, th, wmm, ppm);
+                if (cols) p = Pipeline.PrepareColors(sc, co, wmm, ppm);
+                else p = tones ? Pipeline.PrepareTones(wg, to, wmm, ppm) : Pipeline.Prepare(wg, th, wmm, ppm);
             });
             processed = p;
             processedKey = key;
@@ -2167,6 +2597,10 @@ namespace LaserLayer
                 chkEngrave.Enabled = any;
                 cboEffect.Enabled = any;
                 lblEffectDesc.Text = ci >= 0 ? EngraveEffects.Description((EngraveEffect)ci) : "";
+                darkTimer.Stop();
+                darkRow.Visible = any && ci >= 0;
+                trkDark.Value = st.CommonDarkness >= 0 ? st.CommonDarkness : 100;
+                lblDarkVal.Text = st.CommonDarkness >= 0 ? st.CommonDarkness + "%" : "mixed";
                 CheckBox[] all = { chkOnLayer, chkHole, chkMerge, chkJoin, chkEngrave };
                 foreach (CheckBox c in all) PaintToggle(c);
             }
@@ -2243,6 +2677,22 @@ namespace LaserLayer
             if (i < 0) return;
             EngraveEffect eff = (EngraveEffect)i;
             LayerAction(1, delegate { LayerBuilder.SetEffect(processed, plan, SelectionList(), curLevel, eff); });
+        }
+
+        /// <summary>Darkness slider released (debounced): apply to the selected pieces on this layer.</summary>
+        private void ApplyDarkness()
+        {
+            if (processed == null || levels == null || selection.Count == 0) return;
+            int v = trkDark.Value;
+            LayerAction(1, delegate { LayerBuilder.SetDarkness(processed, plan, SelectionList(), curLevel, v); });
+        }
+
+        /// <summary>Test hook: set the darkness slider and apply it at once.</summary>
+        public void SetDarkness(int value)
+        {
+            trkDark.Value = Math.Max(0, Math.Min(100, value));
+            darkTimer.Stop();
+            ApplyDarkness();
         }
 
         private void DoResetSelection()
@@ -2352,6 +2802,7 @@ namespace LaserLayer
             }
             s += " · " + UnitConv.FormatArea(mm2, settings.Units);
             if (processed.Mode == ShapeMode.Tones) s += " · tone " + ri.Tone;
+            else if (processed.Mode == ShapeMode.Colors && id > 0) s += " · grey " + GrayToPct(ri.Tone) + "%";
             if (levels.RegionMerged[id]) s += " · merged";
             SetStatus(s);
         }
@@ -3203,8 +3654,10 @@ namespace LaserLayer
             r.AutoThreshold = chkAuto.Checked;
             r.Threshold = trackTh.Value;
             r.WidthMm = widthMm;
-            r.Mode = ToneMode ? ShapeMode.Tones : ShapeMode.BlackWhite;
+            r.Mode = ColorMode ? ShapeMode.Colors : (ToneMode ? ShapeMode.Tones : ShapeMode.BlackWhite);
             r.Tones = CurrentTones();
+            r.SourceColor = sourceColor;
+            r.Colors = colorOptions.Clone();
             r.Plan = LayerBuilder.ClonePlan(plan);
             return r;
         }
@@ -3340,6 +3793,8 @@ namespace LaserLayer
                 foreach (TrayDesign td in tray) { td.Id = ++trayCounter; sheetTray.Add(td); }
                 sourcePath = cur.SourcePath;
                 sourceGray = cur.SourceGray;
+                sourceColor = cur.SourceColor;
+                colorOptions = cur.Colors != null ? cur.Colors.Clone() : new ColorOptions();
                 designName = Exporter.SafeName(cur.Name);
                 plan = cur.Plan;
                 plan.LayerCount = Math.Max(1, Math.Min(4, plan.LayerCount));
@@ -3370,9 +3825,14 @@ namespace LaserLayer
                 textureMm = ct.TextureMm;
                 toneMinWidthMm = ct.MinWidthMm;
                 ConfigureTextureBox();
-                suggestedMode = ToneSegmenter.SuggestMode(sourceGray);
-                rbModeTones.Checked = cur.Mode == ShapeMode.Tones;
-                rbModeBw.Checked = cur.Mode != ShapeMode.Tones;
+                nudColorDiff.Value = Math.Max(nudColorDiff.Minimum, Math.Min(nudColorDiff.Maximum, colorOptions.ColorDifference));
+                suggestedMode = sourceColor != null ? ShapeMode.Colors : ToneSegmenter.SuggestMode(sourceGray);
+                bool curColors = cur.Mode == ShapeMode.Colors && sourceColor != null;
+                rbModeColors.Enabled = sourceColor != null;
+                rbModeColors.Checked = curColors;
+                rbModeTones.Checked = !curColors && cur.Mode == ShapeMode.Tones;
+                rbModeBw.Checked = !curColors && cur.Mode != ShapeMode.Tones;
+                FillColorTable();
                 ApplyModeUi();
                 suppress = false;
                 settings.LastLayerCount = plan.LayerCount;

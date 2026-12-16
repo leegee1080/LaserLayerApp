@@ -245,7 +245,7 @@ namespace LaserLayer
         // ------------------------------------------------------------------ steps
 
         /// <summary>4-connected components of equal class. Ids in scan order (pixel 0 gets id 0).</summary>
-        private static int[] LabelClasses(byte[] cls, int w, int h)
+        internal static int[] LabelClasses(byte[] cls, int w, int h)
         {
             int n = w * h;
             int[] lab = new int[n];
@@ -274,7 +274,7 @@ namespace LaserLayer
         }
 
         /// <summary>Renumber labels 0..k-1 in scan order (merged labels stay connected).</summary>
-        private static int Compact(int[] labels, int w, int h)
+        internal static int Compact(int[] labels, int w, int h)
         {
             Dictionary<int, int> map = new Dictionary<int, int>();
             for (int p = 0; p < labels.Length; p++)
@@ -380,7 +380,7 @@ namespace LaserLayer
 
         /// <summary>Merge specks and 1-2 px slivers into the neighbour they share the most border with.
         /// Returns true if anything merged.</summary>
-        private static bool MergeSmall(int[] labels, byte[] g, int w, int h, double minArea)
+        internal static bool MergeSmall(int[] labels, byte[] g, int w, int h, double minArea)
         {
             int k = Compact(labels, w, h);
             int[] area = new int[k];
@@ -448,7 +448,7 @@ namespace LaserLayer
         }
 
         /// <summary>RegionMap from final labels (already compact, in scan order).</summary>
-        private static RegionMap BuildMap(int[] labels, byte[] g, int w, int h)
+        internal static RegionMap BuildMap(int[] labels, byte[] g, int w, int h)
         {
             int k = 0;
             foreach (int l in labels) if (l + 1 > k) k = l + 1;

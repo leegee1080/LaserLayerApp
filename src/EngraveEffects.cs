@@ -224,6 +224,10 @@ namespace LaserLayer
                         default: outV = v; break;   // Original
                     }
                     if (outV < 0) outV = 0; else if (outV > 255) outV = 255;
+                    // darkness: scale the burn (255 = none) by the region's darkness on this layer
+                    int dk = (r.RegionDarkness != null && level < r.RegionDarkness.Length && r.RegionDarkness[level] != null)
+                        ? r.RegionDarkness[level][lab] : 100;
+                    if (dk < 100) outV = 255 - (255 - outV) * dk / 100;
                     o2[p] = (byte)outV;
                     if (outV < 255) burns = true;
                 }

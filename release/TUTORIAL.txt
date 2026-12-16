@@ -1,4 +1,4 @@
-LASERLAYER 1.4.0 - TUTORIAL
+LASERLAYER 1.5.1 - TUTORIAL
 
 WHAT IT DOES
 LaserLayer turns one JPG or PNG design into stacked laser layers for LaserGRBL.
@@ -18,13 +18,16 @@ STEP 1 IMPORT
      Use it for line art, stencils and simple black-and-white designs.
    - Grey tones (each flat tone is a shape): every flat grey tone is its own
      shape. Use it for pictures with several greys. See GREY-TONE IMAGES.
+   - Colours (each colour is a shape): every colour is its own shape. Use it
+     for pictures that contain colour. See COLOUR IMAGES.
    "Suggested for this image" shows the mode the app suggests for the picture.
 3. Black and white: leave Auto threshold ticked (untick it to set the Threshold
-   slider). Grey tones: set the two grey-tone settings (see GREY-TONE IMAGES).
+   slider). Grey tones: set the two grey-tone settings. Colours: set the
+   "Engrave as" % for each colour.
 4. If the design is white on black, tick Invert (design is white on black).
-5. The preview on the right is what will be cut. In grey-tones mode it is
-   "Shapes (what will be cut)", with shape borders in blue.
-6. Click Next.
+   Invert is not shown in colours mode.
+5. The preview on the right is "Shapes (what will be cut)". Grey tones: the
+   shape borders are blue. Click Next.
 
 GREY-TONE IMAGES
 Grey-tone mode suits pictures with flat areas of different greys.
@@ -38,10 +41,34 @@ Grey-tone mode suits pictures with flat areas of different greys.
    Lower it if two shapes merge into one. Raise it if one shape splits.
 5. Ignore texture finer than (default 0.30 mm): dithering, hatching and shading
    finer than this stay inside their shape. Raise it for grainy pictures.
-6. Invert still works: tick it if the design is white on black.
-7. Engraving still copies the picture's own grey tones exactly (Original).
-8. The shapes preview on step 1 is an estimate, made before the size is set.
-   The Size step and the layer pages use the final size.
+6. Invert still works. Engraving still copies the picture's grey tones exactly.
+7. The step 1 shapes preview is an estimate. The Size step uses the final size.
+
+COLOUR IMAGES
+Colour mode suits a design you have coloured to say which parts are separate.
+Paint the design in any paint program first, for example outlines blue, fur
+green, stripes yellow and eyes red. Each colour becomes its own shape.
+1. The table "Colours (pick what each one engraves as)" lists every colour
+   found, with its hex value and its share of the picture.
+2. "Engrave as" is the % burn: 100% = black, 0% = none. Set it per colour with
+   the number box or the Black, 70%, 50%, 30% and None buttons. To set several
+   colours at once, select their rows (Shift+click or Ctrl+click) first.
+3. The Background row is the paper. It is never cut or engraved.
+4. Every colour is its own shape, even when two colours engrave as the same
+   grey. Colours that only appear where two colours blend at an edge are not
+   listed.
+5. "Colour difference" (default 60) and "Find colours again" control how close
+   colours merge: colours closer than this count as one. Lower it to find more
+   colours. Raise it if one colour is split into two rows.
+6. Click Next when the "Shapes (what will be cut)" preview looks right.
+
+WORKED EXAMPLE (yellow = Black, blue = Black, green = 30%)
+Say the design has yellow stripes, blue outlines and green fur.
+1. Click the yellow row, then press Black.
+2. Click the blue row, then press Black.
+3. Click the green row, then press 30%.
+4. Leave the Background row alone, and click Next.
+The stripes and outlines burn fully black, and the fur burns lightly.
 
 STEP 2 SIZE AND NUMBER OF LAYERS
 1. Type the final width in "Final width of the design". Height follows the shape.
@@ -69,6 +96,8 @@ shape. On every page:
 3. Engrave: press Engrave to burn the selected pieces, and un-press it to stop.
    Pick an Effect in the drop-down (see EFFECTS). Choosing an effect also
    engraves the selected pieces. Nothing is engraved unless you choose it.
+   Once an effect is chosen, the Darkness slider (0-100%) sets how dark it burns:
+   100% is the effect at full strength, 50% burns half as dark, 0% burns nothing.
 4. Check the picture, then click Next.
 
 Buttons for the whole page:
@@ -213,9 +242,10 @@ layers in order.
 
 SAVING AND OPENING PROJECTS
 A project file (.laserlayer) keeps the whole job: each design's image (stored
-inside the file, so it opens even if the original moved), the shape mode and
-its settings, threshold, invert and width, every layer edit, the designs on
-the sheet, the cell layout, the export choice and the step you were on.
+inside the file, so it opens even if the original moved), the colour image and
+the colour percentages, the shape mode and its settings, threshold, invert and
+width, every layer edit, the designs on the sheet, the cell layout, the export
+choice and the step you were on.
 1. Save as: File > Save project as... (Ctrl+Shift+S). The default name is the
    design name with .laserlayer, in the image's folder. Save project is greyed
    out until an image is open.
@@ -252,7 +282,12 @@ TIPS AND TROUBLESHOOTING
 - Grey tones, two shapes merged into one: on step 1, lower Tone difference.
 - Grey tones, one shape split into many pieces: on step 1, raise Tone difference.
 - Grey tones, grainy areas split into pieces: raise Ignore texture finer than.
-- Grey tones, thin lines (eyes, a smile) are engraved on purpose, not cut.
+- Colours, two colours merged into one row: on step 1, lower Colour difference.
+- Colours, one colour split into two rows: on step 1, raise Colour difference.
+- Colours, a JPG shows an extra shade of a colour (e.g. a darker blue inside
+  outlines): give it the same % as that colour.
+- Colours, thin coloured lines are engraved detail on the shape around them.
+  To cut one as its own piece, un-press Merge into surrounding on its page.
 - Design too big or slow: lower the Resolution in Preferences.
 - Nothing found or a blank preview: check the Threshold and Invert settings.
 - Too many tiny pieces: raise the Tiny-piece size, or use Merge into surrounding.

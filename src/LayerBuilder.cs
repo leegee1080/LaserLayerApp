@@ -42,6 +42,9 @@ namespace LaserLayer
             int[] engSet = new int[n];    // bit k: the user decided engraving on level k for this region
             EngraveEffect[][] effects = new EngraveEffect[5][];
             for (int k = 0; k < 5; k++) effects[k] = new EngraveEffect[n];
+            int[][] dark = new int[5][];
+            bool[][] darkSet = new bool[5][];
+            for (int k = 0; k < 5; k++) { dark[k] = new int[n]; darkSet[k] = new bool[n]; for (int i = 0; i < n; i++) dark[k][i] = 100; }
             foreach (RegionEdit e in plan.Edits)
             {
                 if (e == null) continue;
@@ -57,6 +60,7 @@ namespace LaserLayer
                     case EditKind.Engrave: engOn[id] |= bit; engSet[id] |= bit; break;
                     case EditKind.NoEngrave: engOn[id] &= ~bit; engSet[id] |= bit; break;
                     case EditKind.Effect: if (bit != 0) effects[e.Level][id] = e.Effect; break;
+                    case EditKind.Darkness: if (bit != 0) { dark[e.Level][id] = Math.Max(0, Math.Min(100, e.Strength)); darkSet[e.Level][id] = true; } break;
                 }
             }
 
@@ -71,6 +75,7 @@ namespace LaserLayer
             r.RegionEngrave = new int[n];
             r.LayerHasEngrave = new bool[layers + 1];
             r.RegionEffect = effects;
+            r.RegionDarkness = dark;
             r.RegionJoined = new bool[n];
             foreach (JoinShape j in plan.Joins)
             {
@@ -92,8 +97,9 @@ namespace LaserLayer
                 int auto = Math.Min(parentLevel + 1, layers);
                 bool tiny = tinyPx > 0 && info.Area < tinyPx;
                 // grey-tones mode: line drawings (thinner than MinWidthMm at their widest) are detail, not pieces
-                if (src.Mode == ShapeMode.Tones && src.Tones != null && info.MaxWidthPx > 0 &&
-                    info.MaxWidthPx < src.Tones.MinWidthMm * src.PxPerMm) tiny = true;
+                double minWidthMm = src.Mode == ShapeMode.Tones && src.Tones != null ? src.Tones.MinWidthMm
+                                  : (src.Mode == ShapeMode.Colors ? new ToneOptions().MinWidthMm : 0.0);
+                if (minWidthMm > 0 && info.MaxWidthPx > 0 && info.MaxWidthPx < minWidthMm * src.PxPerMm) tiny = true;
                 r.RegionTiny[id] = tiny;
                 int level;
                 switch (state[id])
@@ -123,7 +129,11 @@ namespace LaserLayer
                     int inherited = r.RegionEngrave[info.ParentId] & ~engSet[id];
                     eng |= inherited;
                     for (int k = 1; k <= 4; k++)
-                        if ((inherited & (1 << k)) != 0) effects[k][id] = effects[k][info.ParentId];
+                        if ((inherited & (1 << k)) != 0)
+                        {
+                            effects[k][id] = effects[k][info.ParentId];
+                            if (!darkSet[k][id]) dark[k][id] = dark[k][info.ParentId];
+                        }
                 }
                 int valid = (1 << (level + 1)) - 2;      // levels 1..level
                 eng &= valid;
@@ -329,7 +339,7 @@ namespace LaserLayer
         {
             ToolState s = new ToolState();
             bool onLayer = true, hole = true, merged = true, joined = true, engraved = true;
-            int effect = -2;
+            int effect = -2, darkness = -2;
             int bit = 1 << level;
             foreach (int id in regionIds)
             {
@@ -348,11 +358,16 @@ namespace LaserLayer
                         ? (int)levels.RegionEffect[level][id] : 0;
                     if (effect == -2) effect = e;
                     else if (effect != e) effect = -1;
+                    int dk = (levels.RegionDarkness != null && level < levels.RegionDarkness.Length && levels.RegionDarkness[level] != null)
+                        ? levels.RegionDarkness[level][id] : 100;
+                    if (darkness == -2) darkness = dk;
+                    else if (darkness != dk) darkness = -1;
                 }
             }
             if (s.Count == 0) return s;
             s.AllOnLayer = onLayer; s.AllHole = hole; s.AllMerged = merged; s.AllJoined = joined; s.AllEngraved = engraved;
             s.CommonEffect = effect < 0 ? -1 : effect;
+            s.CommonDarkness = darkness < 0 ? -1 : darkness;
             return s;
         }
 
@@ -421,6 +436,25 @@ namespace LaserLayer
             });
         }
 
+        /// <summary>Set how dark the regions' engraving burns on one layer (0-100 %; 100 = full strength).</summary>
+        public static void SetDarkness(ProcessedSource src, LayerPlan plan, IEnumerable<int> regionIds, int level, int strength)
+        {
+            int s = Math.Max(0, Math.Min(100, strength));
+            HashSet<int> ids = new HashSet<int>(regionIds);
+            // replace earlier darkness edits of these regions on this layer, so dragging the slider does not pile up edits
+            plan.Edits.RemoveAll(delegate(RegionEdit e)
+            {
+                return e != null && e.Kind == EditKind.Darkness && e.Level == level && ids.Contains(RegionAtNormalized(src, e.Anchor));
+            });
+            foreach (int id in ids)
+            {
+                if (id <= 0 || id >= src.Map.Regions.Count) continue;
+                RegionEdit e = MakeEdit(src, id, EditKind.Darkness, level, level);
+                e.Strength = s;
+                plan.Edits.Add(e);
+            }
+        }
+
         /// <summary>Set the engrave effect of the regions on one layer (and engrave them on that layer).</summary>
         public static void SetEffect(ProcessedSource src, LayerPlan plan, IEnumerable<int> regionIds, int level, EngraveEffect effect)
         {
@@ -460,7 +494,7 @@ namespace LaserLayer
             {
                 if (e == null) continue;
                 RegionEdit ce = new RegionEdit();
-                ce.Kind = e.Kind; ce.Level = e.Level; ce.Anchor = e.Anchor; ce.IsInk = e.IsInk; ce.Page = e.Page; ce.Effect = e.Effect;
+                ce.Kind = e.Kind; ce.Level = e.Level; ce.Anchor = e.Anchor; ce.IsInk = e.IsInk; ce.Page = e.Page; ce.Effect = e.Effect; ce.Strength = e.Strength;
                 c.Edits.Add(ce);
             }
             foreach (JoinShape j in plan.Joins)

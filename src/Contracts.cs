@@ -145,7 +145,9 @@ namespace LaserLayer
         /// <summary>Do not engrave the region on layer Level (the default).</summary>
         NoEngrave = 4,
         /// <summary>Use Effect when the region is engraved on layer Level.</summary>
-        Effect = 5
+        Effect = 5,
+        /// <summary>Darkness (Strength, 0-100 %) of the region's engraving on layer Level.</summary>
+        Darkness = 6
     }
 
     /// <summary>How an engraved region is burned. Original copies the picture exactly (the default).</summary>
@@ -200,6 +202,8 @@ namespace LaserLayer
         public bool AnyEngraved;
         /// <summary>The effect shared by every engraved selected region, or -1 if mixed / none engraved.</summary>
         public int CommonEffect = -1;
+        /// <summary>The darkness (0-100) shared by every engraved selected region, or -1 if mixed / none engraved.</summary>
+        public int CommonDarkness = -1;
     }
 
     /// <summary>How shapes are found in the image.</summary>
@@ -209,7 +213,60 @@ namespace LaserLayer
         BlackWhite = 0,
         /// <summary>Every flat grey tone is its own shape, even where tones touch; fine texture (dithering,
         /// patterns, shading) inside a shape is ignored when finding shapes.</summary>
-        Tones = 1
+        Tones = 1,
+        /// <summary>Every colour is its own shape; the user picks the grey each colour engraves as.</summary>
+        Colors = 2
+    }
+
+    /// <summary>24-bit colour image: Rgb holds R, G, B per pixel, row-major.</summary>
+    public sealed class ColorImage
+    {
+        public readonly int Width;
+        public readonly int Height;
+        public readonly byte[] Rgb;
+
+        public ColorImage(int width, int height)
+        {
+            if (width <= 0 || height <= 0) throw new ArgumentException("Image size must be positive.");
+            Width = width; Height = height; Rgb = new byte[checked(width * height * 3)];
+        }
+
+        public Color this[int x, int y]
+        {
+            get { int i = (y * Width + x) * 3; return Color.FromArgb(Rgb[i], Rgb[i + 1], Rgb[i + 2]); }
+        }
+    }
+
+    /// <summary>One colour of a colour-mode image and the grey it engraves as.</summary>
+    public sealed class ColorEntry
+    {
+        public Color Color;
+        /// <summary>Engrave grey: 0 = black (full burn), 255 = white (no burn).</summary>
+        public byte Gray;
+        /// <summary>Share of the image's pixels (0..1), for display.</summary>
+        public double Share;
+    }
+
+    /// <summary>Settings of the colour shape mode.</summary>
+    public sealed class ColorOptions
+    {
+        /// <summary>Colours closer than this (RGB distance) count as one colour when the palette is found.</summary>
+        public int ColorDifference = 60;
+        /// <summary>The image's colours (background first) and their greys. Found once per image, then edited.</summary>
+        public List<ColorEntry> Palette = new List<ColorEntry>();
+
+        public ColorOptions Clone()
+        {
+            ColorOptions c = new ColorOptions();
+            c.ColorDifference = ColorDifference;
+            foreach (ColorEntry e in Palette)
+            {
+                ColorEntry n = new ColorEntry();
+                n.Color = e.Color; n.Gray = e.Gray; n.Share = e.Share;
+                c.Palette.Add(n);
+            }
+            return c;
+        }
     }
 
     /// <summary>Settings of the grey-tones shape mode.</summary>
@@ -273,6 +330,8 @@ namespace LaserLayer
         public int Page;
         /// <summary>For EditKind.Effect: the effect to use.</summary>
         public EngraveEffect Effect;
+        /// <summary>For EditKind.Darkness: how dark the engraving burns, 0-100 % (100 = the effect at full strength).</summary>
+        public int Strength = 100;
     }
 
     /// <summary>Pieces joined into one: the convex hull of the selected pieces, filled on Level.</summary>
@@ -312,6 +371,8 @@ namespace LaserLayer
         public ShapeMode Mode = ShapeMode.BlackWhite;
         /// <summary>Grey-tones settings (null in black-and-white mode).</summary>
         public ToneOptions Tones;
+        /// <summary>Colour-mode settings (null in the other modes).</summary>
+        public ColorOptions Colors;
 
         public int CanvasWidthPx { get { return Gray.Width; } }
         public int CanvasHeightPx { get { return Gray.Height; } }
@@ -352,6 +413,8 @@ namespace LaserLayer
         public bool[] RegionJoined;
         /// <summary>[level][region id] engrave effect of the region on that layer (Original by default).</summary>
         public EngraveEffect[][] RegionEffect;
+        /// <summary>[level][region id] engraving darkness 0-100 (100 by default).</summary>
+        public int[][] RegionDarkness;
         /// <summary>[level] engrave value per pixel with effects applied (255 = no burn); null if the layer has no
         /// engraving. Filled by BuildLevels too, so the layer pages can show the effects.</summary>
         public byte[][] EngraveMaps;
@@ -376,6 +439,10 @@ namespace LaserLayer
         public ShapeMode Mode = ShapeMode.BlackWhite;
         /// <summary>Grey-tones settings (used when Mode is Tones).</summary>
         public ToneOptions Tones = new ToneOptions();
+        /// <summary>The image in colour (colour mode only; saved inside the project file). Null otherwise.</summary>
+        public ColorImage SourceColor;
+        /// <summary>Colour-mode settings: the palette and each colour's grey.</summary>
+        public ColorOptions Colors = new ColorOptions();
     }
 
     /// <summary>A saved LaserLayer project (.laserlayer file).</summary>

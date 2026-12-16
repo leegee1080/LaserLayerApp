@@ -237,6 +237,7 @@ namespace LaserLayer
                 }
                 catch (OutOfMemoryException) { }
                 catch (ArgumentException) { }
+            catch (ObjectDisposedException) { }
             }
         }
 

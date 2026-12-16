@@ -60,6 +60,13 @@ namespace LaserLayer.Tests
         public static int Main(string[] args)
         {
             T t = new T();
+            // UI errors during tests are logged and counted as failures, never shown as a dialog on the screen
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
+            System.Windows.Forms.Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e)
+            {
+                t.Failed++;
+                Console.WriteLine("  FAIL [UI thread] unhandled exception: " + e.Exception);
+            };
             foreach (string a in args)
             {
                 if (a == "--ui-shots") t.UiShots = true;

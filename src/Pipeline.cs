@@ -110,6 +110,71 @@ namespace LaserLayer
             return src;
         }
 
+        // ------------------------------------------------------------------ colour mode
+
+        /// <summary>Bounding box of everything that is not the background colour (palette entry 0), ignoring specks.</summary>
+        public static Rectangle DesignBoundsColors(ColorImage native, ColorOptions o)
+        {
+            if (native == null) throw new ArgumentNullException("native");
+            if (o == null || o.Palette.Count == 0) return Rectangle.Empty;
+            Mask m = new Mask(native.Width, native.Height);
+            int n = native.Width * native.Height;
+            Color bg = o.Palette[0].Color;
+            for (int p = 0; p < n; p++)
+            {
+                int i = p * 3;
+                double best = Sq(native.Rgb[i] - bg.R) + Sq(native.Rgb[i + 1] - bg.G) + Sq(native.Rgb[i + 2] - bg.B);
+                bool other = false;
+                for (int c = 1; c < o.Palette.Count && !other; c++)
+                {
+                    Color pc = o.Palette[c].Color;
+                    if (Sq(native.Rgb[i] - pc.R) + Sq(native.Rgb[i + 1] - pc.G) + Sq(native.Rgb[i + 2] - pc.B) < best) other = true;
+                }
+                m.Bits[p] = other;
+            }
+            int minArea = Math.Max(4, (int)(0.0002 * n));
+            return Regions.InkBounds(m, minArea);
+        }
+
+        private static double Sq(int v) { return v * (double)v; }
+
+        /// <summary>
+        /// Colour-mode version of Prepare: crop to DesignBoundsColors, resample, add the margin in the background
+        /// colour, and make every colour its own shape. Gray is each pixel's colour mapped to its chosen grey.
+        /// </summary>
+        public static ProcessedSource PrepareColors(ColorImage native, ColorOptions o, double designWidthMm, double pxPerMm)
+        {
+            if (native == null) throw new ArgumentNullException("native");
+            if (o == null || o.Palette.Count < 2) throw new InvalidOperationException("No colours other than the background were found in this image.");
+            if (designWidthMm <= 0) throw new InvalidOperationException("The design width must be greater than zero.");
+            if (pxPerMm <= 0) throw new InvalidOperationException("The resolution must be greater than zero.");
+            Rectangle bounds = DesignBoundsColors(native, o);
+            if (bounds.IsEmpty) throw new InvalidOperationException("No shapes were found: everything is the background colour.");
+            double designHeightMm;
+            Size canvas = PredictCanvasPx(bounds, designWidthMm, pxPerMm, out designHeightMm);
+            if (canvas.Width > MaxCanvasPx || canvas.Height > MaxCanvasPx)
+                throw new InvalidOperationException(String.Format(
+                    "That would make a {0} x {1} pixel image, which is too large. Use a smaller width or a lower resolution (Preferences).",
+                    canvas.Width, canvas.Height));
+            int margin = MarginPx(pxPerMm);
+            int wPx = canvas.Width - 2 * margin, hPx = canvas.Height - 2 * margin;
+            ColorImage padded = ColorSegmenter.Pad(ColorSegmenter.Resize(ColorSegmenter.Crop(native, bounds), wPx, hPx), margin, o.Palette[0].Color);
+            ProcessedSource src = new ProcessedSource();
+            GrayImage gray;
+            src.Map = ColorSegmenter.Segment(padded, o, pxPerMm, out gray);
+            src.Gray = ImageOps.WhiteClip(gray, WhitePoint);
+            src.Mode = ShapeMode.Colors;
+            src.Colors = o.Clone();
+            Mask ink = new Mask(gray.Width, gray.Height);
+            for (int p = 0; p < ink.Bits.Length; p++) ink.Bits[p] = src.Map.Regions[src.Map.Labels[p]].IsInk;
+            src.Ink = ink;
+            src.PxPerMm = pxPerMm;
+            src.MarginPx = margin;
+            src.DesignWidthMm = wPx / pxPerMm;
+            src.DesignHeightMm = hPx / pxPerMm;
+            return src;
+        }
+
         /// <summary>
         /// Make the paper colour pure white for engraving. The paper level is the most common grey among the
         /// paper (non-ink) pixels of the design; everything within 6 levels of it (and anything at or above

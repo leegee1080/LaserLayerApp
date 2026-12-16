@@ -78,7 +78,7 @@ namespace LaserLayer
             w.WriteAttributeString("layerCount", p.LayerCount.ToString(Inv));
             w.WriteAttributeString("kerfMm", Num(p.KerfMm));
             w.WriteAttributeString("tinyAreaMm2", Num(p.TinyAreaMm2));
-            w.WriteAttributeString("shapeMode", d.Mode == ShapeMode.Tones ? "tones" : "bw");
+            w.WriteAttributeString("shapeMode", d.Mode == ShapeMode.Tones ? "tones" : (d.Mode == ShapeMode.Colors ? "colors" : "bw"));
             ToneOptions to = d.Tones ?? new ToneOptions();
             w.WriteAttributeString("toneDifference", to.ToneDifference.ToString(Inv));
             w.WriteAttributeString("textureMm", Num(to.TextureMm));
@@ -90,6 +90,27 @@ namespace LaserLayer
             w.WriteAttributeString("encoding", "png-gray8-base64");
             w.WriteString(Convert.ToBase64String(PngWriter.EncodeGray8(d.SourceGray, 254.0)));
             w.WriteEndElement();
+            if (d.SourceColor != null)
+            {
+                w.WriteStartElement("ColorImage");
+                w.WriteAttributeString("encoding", "png-rgb-base64");
+                w.WriteString(Convert.ToBase64String(ColorSegmenter.EncodePng(d.SourceColor)));
+                w.WriteEndElement();
+            }
+            if (d.Colors != null && d.Colors.Palette.Count > 0)
+            {
+                w.WriteStartElement("Colors");
+                w.WriteAttributeString("difference", d.Colors.ColorDifference.ToString(Inv));
+                foreach (ColorEntry ce in d.Colors.Palette)
+                {
+                    w.WriteStartElement("Color");
+                    w.WriteAttributeString("rgb", String.Format("#{0:X2}{1:X2}{2:X2}", ce.Color.R, ce.Color.G, ce.Color.B));
+                    w.WriteAttributeString("gray", ce.Gray.ToString(Inv));
+                    w.WriteAttributeString("share", Num(ce.Share));
+                    w.WriteEndElement();
+                }
+                w.WriteEndElement();
+            }
 
             foreach (RegionEdit e in p.Edits)
             {
@@ -102,6 +123,7 @@ namespace LaserLayer
                 w.WriteAttributeString("y", e.Anchor.Y.ToString("R", Inv));
                 w.WriteAttributeString("ink", e.IsInk ? "1" : "0");
                 if (e.Kind == EditKind.Effect) w.WriteAttributeString("effect", e.Effect.ToString());
+                if (e.Kind == EditKind.Darkness) w.WriteAttributeString("strength", e.Strength.ToString(Inv));
                 w.WriteEndElement();
             }
             foreach (JoinShape j in p.Joins)
@@ -213,7 +235,8 @@ namespace LaserLayer
             d.Plan.LayerCount = Math.Max(1, Math.Min(4, Int(e, "layerCount", 2)));
             d.Plan.KerfMm = Dbl(e, "kerfMm", 0.2);
             d.Plan.TinyAreaMm2 = Dbl(e, "tinyAreaMm2", 3.0);
-            d.Mode = Attr(e, "shapeMode", "bw") == "tones" ? ShapeMode.Tones : ShapeMode.BlackWhite;
+            string mode = Attr(e, "shapeMode", "bw");
+            d.Mode = mode == "tones" ? ShapeMode.Tones : (mode == "colors" ? ShapeMode.Colors : ShapeMode.BlackWhite);
             d.Tones = new ToneOptions();
             d.Tones.ToneDifference = Math.Max(2, Math.Min(64, Int(e, "toneDifference", d.Tones.ToneDifference)));
             d.Tones.TextureMm = Math.Max(0.0, Math.Min(2.0, Dbl(e, "textureMm", d.Tones.TextureMm)));
@@ -229,6 +252,25 @@ namespace LaserLayer
                     using (Bitmap bmp = new Bitmap(ms))
                         d.SourceGray = ImageOps.FromBitmap(bmp);
                 }
+                else if (c.Name == "ColorImage")
+                {
+                    d.SourceColor = ColorSegmenter.DecodePng(Convert.FromBase64String(c.InnerText.Trim()));
+                }
+                else if (c.Name == "Colors")
+                {
+                    d.Colors = new ColorOptions();
+                    d.Colors.ColorDifference = Math.Max(5, Math.Min(200, Int(c, "difference", d.Colors.ColorDifference)));
+                    foreach (XmlNode cn in c.ChildNodes)
+                    {
+                        XmlElement ce = cn as XmlElement;
+                        if (ce == null || ce.Name != "Color") continue;
+                        ColorEntry entry = new ColorEntry();
+                        entry.Color = ColorTranslator.FromHtml(Attr(ce, "rgb", "#FFFFFF"));
+                        entry.Gray = (byte)Math.Max(0, Math.Min(255, Int(ce, "gray", 255)));
+                        entry.Share = Dbl(ce, "share", 0);
+                        d.Colors.Palette.Add(entry);
+                    }
+                }
                 else if (c.Name == "Edit")
                 {
                     RegionEdit ed = new RegionEdit();
@@ -239,6 +281,7 @@ namespace LaserLayer
                     ed.IsInk = Attr(c, "ink", "0") == "1";
                     string fx = Attr(c, "effect", null);
                     if (!string.IsNullOrEmpty(fx)) ed.Effect = (EngraveEffect)Enum.Parse(typeof(EngraveEffect), fx);
+                    ed.Strength = Math.Max(0, Math.Min(100, Int(c, "strength", 100)));
                     d.Plan.Edits.Add(ed);
                 }
                 else if (c.Name == "Join")
@@ -269,7 +312,12 @@ namespace LaserLayer
             out ProcessedSource src, out LayerResult result)
         {
             workGray = r.Invert ? ImageOps.Invert(r.SourceGray) : r.SourceGray;
-            if (r.Mode == ShapeMode.Tones)
+            if (r.Mode == ShapeMode.Colors && r.SourceColor != null)
+            {
+                threshold = 0;
+                src = Pipeline.PrepareColors(r.SourceColor, r.Colors, r.WidthMm, pxPerMm);
+            }
+            else if (r.Mode == ShapeMode.Tones)
             {
                 threshold = 0;
                 src = Pipeline.PrepareTones(workGray, r.Tones, r.WidthMm, pxPerMm);

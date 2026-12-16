@@ -238,6 +238,15 @@ namespace LaserLayer.Tests
                 Application.DoEvents();
                 lv = (LayerResult)Get(form, "levels");
                 t.Equal(EngraveEffect.Halftone, lv.RegionEffect[2][fish], "choosing an effect applies it to the selection");
+                Control darkRow = (Control)Get(form, "darkRow");
+                t.Check(darkRow.Visible, "the darkness slider shows once an effect is chosen");
+                form.SetDarkness(60);
+                lv = (LayerResult)Get(form, "levels");
+                t.Equal(60, lv.RegionDarkness[2][fish], "the darkness slider sets the fish's darkness");
+                ClickPixel(cv, 1, 1);
+                t.Check(!darkRow.Visible, "the slider hides when nothing engraved is selected");
+                ClickRegion(cv, src, fish);
+                t.Equal(60, ((TrackBar)Get(form, "trkDark")).Value, "the slider shows the piece's darkness again");
                 Shot(t, form, "flow_layer1_engraved");
 
                 // remove a panel from layer 1, then undo
